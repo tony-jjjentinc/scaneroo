@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scan Demo</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+    fieldset { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; border: 1px solid #ccc; border-radius: 8px; padding: 1rem; }
+    label { display: flex; flex-direction: column; font-size: .85rem; gap: .25rem; }
+    button { padding: .5rem 1rem; cursor: pointer; }
+    #status { margin: 1rem 0; min-height: 1.5rem; }
+    .err { color: #b00020; } .ok { color: #1b7f3b; }
+    ul { list-style: none; padding: 0; }
+    li { display: flex; justify-content: space-between; align-items: center; padding: .5rem 0; border-bottom: 1px solid #eee; }
+  </style>
+</head>
+<body>
+  <h1>Scan Demo</h1>
+  <p id="bridge">Checking scanner bridge…</p>
+
+  <fieldset>
+    <label>Bridge token <input id="token" type="password" size="28" placeholder="from bridge token.txt"></label>
+    <label>Format
+      <select id="format"><option>pdf</option><option>jpeg</option><option>png</option></select>
+    </label>
+    <label>DPI
+      <select id="dpi"><option>150</option><option selected>300</option><option>600</option></select>
+    </label>
+    <label>Color
+      <select id="color"><option value="color">Color</option><option value="gray">Gray</option><option value="bw">B/W</option></select>
+    </label>
+    <label><span><input id="duplex" type="checkbox"> Duplex</span></label>
+    <button id="scan">Scan</button>
+  </fieldset>
+
+  <div id="status"></div>
+  <h2>Received documents</h2>
+  <ul id="docs"></ul>
+
+  <script type="module">
+    import { bridgeAvailable, scan } from "./scan-client.js";
+
+    const $ = (id) => document.getElementById(id);
+    const status = (msg, cls = "") => { $("status").textContent = msg; $("status").className = cls; };
+
+    $("token").value = localStorage.getItem("scanToken") || "";
+    $("token").addEventListener("change", (e) => localStorage.setItem("scanToken", e.target.value.trim()));
+
+    bridgeAvailable().then((ok) => {
+      $("bridge").textContent = ok ? "Scanner bridge: connected" : "Scanner bridge: NOT running (start scanner-bridge/bridge.py)";
+      $("bridge").className = ok ? "ok" : "err";
+    });
+
+    async function loadDocs() {
+      const docs = await (await fetch("/api/documents")).json();
+      $("docs").innerHTML = "";
+      for (const d of docs) {
+        const li = document.createElement("li");
+        li.innerHTML = `<a href="${d.url}" target="_blank">${d.name}</a><span>${new Date(d.scannedAt).toLocaleString()}</span>`;
+        const del = document.createElement("button");
+        del.textContent = "Delete";
+        del.onclick = async () => { await fetch(`/api/documents/${d.name}`, { method: "DELETE" }); loadDocs(); };
+        li.append(del);
+        $("docs").append(li);
+      }
+    }
+
+    $("scan").onclick = async () => {
+      const btn = $("scan");
+      btn.disabled = true;
+      status("Scanning… load paper in the feeder.");
+      try {
+        const format = $("format").value;
+        const blobs = await scan($("token").value.trim(), {
+          format, dpi: +$("dpi").value, color: $("color").value, duplex: $("duplex").checked,
+        });
+        const ext = format === "jpeg" ? "jpg" : format;
+        for (const [i, blob] of blobs.entries()) {
+          const fd = new FormData();
+          fd.append("file", blob, `scan-${i + 1}.${ext}`);
+          const r = await fetch("/api/documents", { method: "POST", body: fd });
+          if (!r.ok) throw new Error("Upload failed");
+        }
+        status(`Received ${blobs.length} file(s).`, "ok");
+        loadDocs();
+      } catch (e) {
+        status(e.message, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    loadDocs();
+  </script>
+</body>
+</html>

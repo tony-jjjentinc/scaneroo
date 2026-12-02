@@ -29,6 +29,8 @@ ALLOWED_ORIGINS = [o for o in os.environ.get("SCAN_ALLOWED_ORIGINS", "http://loc
 TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "token.txt")
 
 FORMAT_BMP = "{B96B3CAB-0728-11D3-9D7B-0000F81EF32E}"
+FORMAT_PNG = "{B96B3CAF-0728-11D3-9D7B-0000F81EF32E}"
+FORMAT_JPEG = "{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"
 COLOR_INTENT = {"color": 1, "gray": 2, "bw": 4}
 WIA_ERROR_PAPER_EMPTY = -2145320957  # 0x80210003
 
@@ -65,46 +67,77 @@ def list_devices():
     return out
 
 
-def scan_pages(device_id=None, dpi=300, color="color", duplex=False):
+# Drivers differ in what they accept, so try progressively simpler setups.
+# fmt None = let the driver pick its default format.
+ATTEMPTS = [
+    dict(name="feeder+pages0+dpi+bmp", feeder=True, pages=0, dpi=True, fmt=FORMAT_BMP),
+    dict(name="feeder+pages1+dpi+bmp", feeder=True, pages=1, dpi=True, fmt=FORMAT_BMP),
+    dict(name="feeder+pages1+bmp", feeder=True, pages=1, dpi=False, fmt=FORMAT_BMP),
+    dict(name="feeder+pages1+png", feeder=True, pages=1, dpi=False, fmt=FORMAT_PNG),
+    dict(name="feeder+pages1+jpeg", feeder=True, pages=1, dpi=False, fmt=FORMAT_JPEG),
+    dict(name="feeder+pages1+default-format", feeder=True, pages=1, dpi=False, fmt=None),
+    dict(name="no-feeder-settings+default-format", feeder=False, pages=None, dpi=False, fmt=None),
+]
+
+
+def _connect(device_id):
     dm = win32com.client.Dispatch("WIA.DeviceManager")
-    info = None
     for i in dm.DeviceInfos:
         if i.Type == 1 and (device_id is None or i.DeviceID == device_id):
-            info = i
-            break
-    if info is None:
-        raise RuntimeError("No scanner found. Is the DS-410 connected and the driver installed?")
-    dev = info.Connect()
+            return i.Connect()
+    raise RuntimeError("No scanner found. Is the DS-410 connected and the driver installed?")
 
-    # DS-410 is a sheet-fed scanner: always use the feeder (1). Duplex = +4.
-    set_prop(dev, 3088, 1 | (4 if duplex else 0))  # Document Handling Select
-    set_prop(dev, 3096, 0)  # Pages: 0 = scan until feeder is empty
 
-    item = dev.Items[1]
-    set_prop(item, 6146, COLOR_INTENT.get(color, 1))
-    set_prop(item, 6147, dpi)
-    set_prop(item, 6148, dpi)
-
-    pages = []
-    while True:
-        try:
-            img = item.Transfer(FORMAT_BMP)
-        except pythoncom.com_error as e:
-            if e.hresult == WIA_ERROR_PAPER_EMPTY:
-                break
-            raise RuntimeError(f"Transfer failed on page {len(pages) + 1}: {e}")
-        fd, path = tempfile.mkstemp(suffix=".bmp")
-        os.close(fd)
-        os.remove(path)  # SaveFile fails if file exists
-        img.SaveFile(path)
+def _transfer(item, fmt):
+    img = item.Transfer(fmt) if fmt else item.Transfer()
+    fd, path = tempfile.mkstemp(suffix=".img")
+    os.close(fd)
+    os.remove(path)  # SaveFile fails if file exists
+    img.SaveFile(path)
+    try:
         with Image.open(path) as im:
-            pages.append(im.convert("RGB").copy())
+            return im.convert("RGB").copy()
+    finally:
         os.remove(path)
-        if not (dev.Properties and _feeder_has_paper(dev)):
-            break
-    if not pages:
-        raise RuntimeError("No pages scanned. Load paper into the feeder.")
-    return pages
+
+
+def scan_pages(device_id=None, dpi=300, color="color", duplex=False):
+    errors = []
+    for att in ATTEMPTS:
+        dev = _connect(device_id)  # fresh connection resets properties between attempts
+        # DS-410 is a sheet-fed scanner: use the feeder (1). Duplex adds 4.
+        if att["feeder"]:
+            set_prop(dev, 3088, 1 | (4 if duplex else 0))  # Document Handling Select
+        if att["pages"] is not None:
+            set_prop(dev, 3096, att["pages"])  # Pages
+        item = dev.Items[1]
+        set_prop(item, 6146, COLOR_INTENT.get(color, 1))
+        if att["dpi"]:
+            set_prop(item, 6147, dpi)
+            set_prop(item, 6148, dpi)
+
+        pages = []
+        try:
+            while True:
+                try:
+                    pages.append(_transfer(item, att["fmt"]))
+                except pythoncom.com_error as e:
+                    if e.hresult == WIA_ERROR_PAPER_EMPTY:
+                        if not pages:
+                            raise RuntimeError("Feeder is empty. Load paper and try again.")
+                        break
+                    raise
+                if not _feeder_has_paper(dev):
+                    break
+        except pythoncom.com_error as e:
+            errors.append(f"{att['name']}: {e.excepinfo[2].strip() if e.excepinfo else e}")
+            sys.stderr.write(f"[bridge] attempt failed ({errors[-1]})\n")
+            if pages:  # failed mid-stack: keep what we have rather than rescanning
+                return pages
+            continue
+        sys.stderr.write(f"[bridge] scan OK using {att['name']} ({len(pages)} page(s))\n")
+        return pages
+    raise RuntimeError("All scan attempts failed: " + " | ".join(errors))
 
 
 def _feeder_has_paper(dev):

@@ -1,2 +1,5 @@
-node_modules
-__pycache__
+﻿node_modules/
+__pycache__/
+scanner-bridge/token.txt
+web-demo/data/
+integration-demo/data/

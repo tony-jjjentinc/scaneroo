@@ -1,0 +1,10 @@
+{
+  "name": "scan-integration-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sample third-party web app (Expense Claims) that integrates the DS-410 scanner bridge",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

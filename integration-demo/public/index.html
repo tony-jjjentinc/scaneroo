@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Expense Claims</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">EC</span>
+      <div>
+        <h1>Expense Claims</h1>
+        <p class="sub">Sample third-party web app that uses the scanner bridge</p>
+      </div>
+    </div>
+    <span id="scannerChip" class="chip">Checking scanner…</span>
+  </header>
+
+  <main class="grid">
+    <section class="card" aria-labelledby="newClaimTitle">
+      <h2 id="newClaimTitle">New expense claim</h2>
+      <form id="claimForm" novalidate>
+        <div class="row">
+          <label>Employee name<input id="employee" required maxlength="100" autocomplete="off"></label>
+          <label>Amount<input id="amount" type="number" min="0.01" step="0.01" required inputmode="decimal"></label>
+        </div>
+        <div class="row">
+          <label>Category
+            <select id="category">
+              <option>Travel</option><option>Meals</option><option>Lodging</option>
+              <option>Office supplies</option><option>Other</option>
+            </select>
+          </label>
+        </div>
+        <label>Description<textarea id="description" rows="2" maxlength="500"></textarea></label>
+
+        <fieldset class="receipts">
+          <legend>Receipts</legend>
+          <div class="receipt-actions">
+            <button type="button" id="scanBtn" class="btn">Scan receipt</button>
+            <label class="toggle">
+              <input type="checkbox" id="autoAttach">
+              <span>Auto-attach when paper is fed</span>
+            </label>
+            <button type="button" id="simulateBtn" class="btn ghost" hidden>Simulate paper load</button>
+          </div>
+          <p id="scanStatus" class="status" aria-live="polite"></p>
+          <ul id="receiptList" class="thumbs"></ul>
+          <p id="noReceipts" class="muted">No receipts attached yet.</p>
+        </fieldset>
+
+        <p id="formError" class="error" aria-live="polite"></p>
+        <button type="submit" id="submitBtn" class="btn primary">Submit claim</button>
+      </form>
+
+      <details id="settings" class="settings">
+        <summary>Scanner connection</summary>
+        <label>Bridge token
+          <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste from scanner-bridge/token.txt">
+        </label>
+        <p class="muted small">Stored only in this browser. Each web app keeps its own copy.</p>
+      </details>
+    </section>
+
+    <section class="card" aria-labelledby="claimsTitle">
+      <h2 id="claimsTitle">Submitted claims <span id="claimCount" class="muted"></span></h2>
+      <ul id="claims" class="claims"></ul>
+      <p id="noClaims" class="muted">No claims submitted yet.</p>
+    </section>
+
+    <section class="card wide" aria-labelledby="howTitle">
+      <h2 id="howTitle">How this app uses the scanner</h2>
+      <ol class="how">
+        <li>The page loads <code>scan-bridge-client.js</code>, the same file any web app can embed.</li>
+        <li>It talks to the <b>scanner bridge</b> on this PC at <code>http://127.0.0.1:8765</code>. The bridge only accepts this app's address because it is in the bridge's <code>--origins</code> list.</li>
+        <li>Scanned pages arrive in the browser as images and are sent to <b>this app's own server</b> with the claim. The bridge never talks to the server.</li>
+      </ol>
+      <p class="muted">This is the app's entire scanner integration (<code>public/scanner-integration.js</code>):</p>
+      <pre><code id="integrationSource">Loading…</code></pre>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

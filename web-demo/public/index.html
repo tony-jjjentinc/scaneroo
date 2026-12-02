@@ -3,95 +3,94 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Scan Demo</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #222; }
-    fieldset { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; border: 1px solid #ccc; border-radius: 8px; padding: 1rem; }
-    label { display: flex; flex-direction: column; font-size: .85rem; gap: .25rem; }
-    button { padding: .5rem 1rem; cursor: pointer; }
-    #status { margin: 1rem 0; min-height: 1.5rem; }
-    .err { color: #b00020; } .ok { color: #1b7f3b; }
-    ul { list-style: none; padding: 0; }
-    li { display: flex; justify-content: space-between; align-items: center; padding: .5rem 0; border-bottom: 1px solid #eee; }
-  </style>
+  <title>DS-410 Scan Demo</title>
+  <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <h1>Scan Demo</h1>
-  <p id="bridge">Checking scanner bridge…</p>
+  <header class="topbar">
+    <h1>DS-410 Scan Demo</h1>
+    <span id="bridge" class="pill">Checking scanner bridge…</span>
+  </header>
 
-  <fieldset>
-    <label>Bridge token <input id="token" type="password" size="28" placeholder="from bridge token.txt"></label>
-    <label>Format
-      <select id="format"><option>pdf</option><option>jpeg</option><option>png</option></select>
-    </label>
-    <label>DPI
-      <select id="dpi"><option>150</option><option selected>300</option><option>600</option></select>
-    </label>
-    <label>Color
-      <select id="color"><option value="color">Color</option><option value="gray">Gray</option><option value="bw">B/W</option></select>
-    </label>
-    <label><span><input id="duplex" type="checkbox"> Duplex</span></label>
-    <button id="scan">Scan</button>
-  </fieldset>
+  <section class="scanbar" aria-label="Scanning">
+    <div class="field-group">
+      <label>Resolution
+        <select id="dpi">
+          <option value="150">150 dpi</option>
+          <option value="200" selected>200 dpi</option>
+          <option value="300">300 dpi</option>
+          <option value="600">600 dpi</option>
+        </select>
+      </label>
+      <label>Color
+        <select id="color">
+          <option value="color">Color</option>
+          <option value="gray">Grayscale</option>
+          <option value="bw">Black &amp; white</option>
+        </select>
+      </label>
+      <label class="check"><input id="duplex" type="checkbox"> Both sides</label>
+    </div>
 
-  <div id="status"></div>
-  <h2>Received documents</h2>
-  <ul id="docs"></ul>
+    <div class="scan-actions">
+      <button id="scanBtn" class="btn primary">Scan now</button>
+      <label class="switch" title="Scan automatically as soon as paper is loaded into the feeder">
+        <input id="autoToggle" type="checkbox">
+        <span class="slider" aria-hidden="true"></span>
+        Auto-scan
+      </label>
+      <span id="autoStatus" class="muted"></span>
+      <button id="mockFeedBtn" class="btn" hidden title="Mock backend only">Simulate paper load</button>
+    </div>
 
-  <script type="module">
-    import { bridgeAvailable, scan } from "./scan-client.js";
+    <details id="conn" class="conn">
+      <summary>Bridge token</summary>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste from scanner-bridge/token.txt">
+    </details>
+  </section>
 
-    const $ = (id) => document.getElementById(id);
-    const status = (msg, cls = "") => { $("status").textContent = msg; $("status").className = cls; };
+  <main class="layout">
+    <aside class="doclist">
+      <h2>Documents <span id="docCount" class="count"></span></h2>
+      <ol id="docs" class="docs"></ol>
+      <p id="docsEmpty" class="empty" hidden>No documents yet. Load paper into the scanner and press <b>Scan now</b>, or turn on <b>Auto-scan</b>.</p>
+    </aside>
 
-    $("token").value = localStorage.getItem("scanToken") || "";
-    $("token").addEventListener("change", (e) => localStorage.setItem("scanToken", e.target.value.trim()));
+    <section id="viewer" class="viewer" aria-live="polite">
+      <div id="viewerEmpty" class="empty big">Select a document to preview it.</div>
+      <div id="viewerDoc" hidden>
+        <div class="viewer-head">
+          <input id="docName" class="docname" aria-label="Document name" maxlength="120">
+          <div class="viewer-actions">
+            <a id="exportPdf" class="btn" download>Export PDF</a>
+            <a id="exportZip" class="btn" download>Export images (.zip)</a>
+            <button id="deleteDoc" class="btn danger">Delete document</button>
+          </div>
+        </div>
+        <p id="docMeta" class="muted"></p>
+        <p class="hint">Drag pages to reorder them. Click a page to view it full size.</p>
+        <ol id="pages" class="pages"></ol>
+      </div>
+    </section>
+  </main>
 
-    bridgeAvailable().then((ok) => {
-      $("bridge").textContent = ok ? "Scanner bridge: connected" : "Scanner bridge: NOT running (start scanner-bridge/bridge.py)";
-      $("bridge").className = ok ? "ok" : "err";
-    });
+  <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Page preview">
+    <div class="lb-bar">
+      <span id="lbTitle"></span>
+      <div>
+        <button class="btn" data-lb="rotl" title="Rotate left">⟲</button>
+        <button class="btn" data-lb="rotr" title="Rotate right">⟳</button>
+        <a id="lbDownload" class="btn" title="Download this page">Download</a>
+        <button class="btn" data-lb="close" title="Close (Esc)">Close</button>
+      </div>
+    </div>
+    <button class="lb-nav prev" data-lb="prev" aria-label="Previous page">‹</button>
+    <div class="lb-stage"><img id="lbImg" alt=""></div>
+    <button class="lb-nav next" data-lb="next" aria-label="Next page">›</button>
+  </div>
 
-    async function loadDocs() {
-      const docs = await (await fetch("/api/documents")).json();
-      $("docs").innerHTML = "";
-      for (const d of docs) {
-        const li = document.createElement("li");
-        li.innerHTML = `<a href="${d.url}" target="_blank">${d.name}</a><span>${new Date(d.scannedAt).toLocaleString()}</span>`;
-        const del = document.createElement("button");
-        del.textContent = "Delete";
-        del.onclick = async () => { await fetch(`/api/documents/${d.name}`, { method: "DELETE" }); loadDocs(); };
-        li.append(del);
-        $("docs").append(li);
-      }
-    }
+  <div id="toasts" class="toasts" aria-live="polite"></div>
 
-    $("scan").onclick = async () => {
-      const btn = $("scan");
-      btn.disabled = true;
-      status("Scanning… load paper in the feeder.");
-      try {
-        const format = $("format").value;
-        const blobs = await scan($("token").value.trim(), {
-          format, dpi: +$("dpi").value, color: $("color").value, duplex: $("duplex").checked,
-        });
-        const ext = format === "jpeg" ? "jpg" : format;
-        for (const [i, blob] of blobs.entries()) {
-          const fd = new FormData();
-          fd.append("file", blob, `scan-${i + 1}.${ext}`);
-          const r = await fetch("/api/documents", { method: "POST", body: fd });
-          if (!r.ok) throw new Error("Upload failed");
-        }
-        status(`Received ${blobs.length} file(s).`, "ok");
-        loadDocs();
-      } catch (e) {
-        status(e.message, "err");
-      } finally {
-        btn.disabled = false;
-      }
-    };
-
-    loadDocs();
-  </script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
